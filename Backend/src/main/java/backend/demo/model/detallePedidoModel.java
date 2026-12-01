@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.util.Map;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 @Entity
 @Table(name = "detalle_pedido")
 public class detallePedidoModel {
@@ -21,6 +23,10 @@ public class detallePedidoModel {
 
     @Column(name = "cantidad", nullable = false)
     private Integer cantidad = 1;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+@JoinColumn(name = "id_pedido", nullable = false)
+@JsonIgnore
+private pedidoModel pedido;
 
     @Column(name = "precio_unitario", precision = 10, scale = 2, nullable = false)
     private BigDecimal precioUnitario = BigDecimal.ZERO;
@@ -67,6 +73,13 @@ public class detallePedidoModel {
     public void setIdProducto(Integer idProducto) {
         this.idProducto = idProducto;
     }
+    public pedidoModel getPedido() {
+    return pedido;
+}
+
+public void setPedido(pedidoModel pedido) {
+    this.pedido = pedido;
+}
 
     public String getNombreProducto() {
         return nombreProducto;

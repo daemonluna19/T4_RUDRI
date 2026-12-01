@@ -67,7 +67,7 @@
           <div class="resumen-fila">
             <span>Familia</span>
             <strong>
-              {{ mesaSeleccionada()?.nombreFamilia || 'Sin nombre registrado' }}
+              {{ mesaSeleccionada()?.nombre || 'Sin nombre registrado' }}
             </strong>
           </div>
 
@@ -134,7 +134,7 @@
         <form (ngSubmit)="confirmarOcupacion()">
 
           <div class="campo">
-            <label for="nombreFamilia">Nombre de la familia</label>
+            <label for="nombreFamilia">Nombre de la familia o Encargado de la mesa</label>
 
             <input
               id="nombreFamilia"
