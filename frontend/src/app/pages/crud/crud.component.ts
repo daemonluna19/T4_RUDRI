@@ -8,11 +8,17 @@ import { PedidoService } from '../../services/pedido.service';
 import { CategoriaService } from '../../services/categoria.service';
 import { Producto } from '../../models/producto.model';
 import { Mesa } from '../../models/mesa.model';
+import { RouterLink } from '@angular/router';
+import { CantidadStepperComponent } from '../../components/cantidad-stepper/cantidad-stepper.component';
 
 @Component({
   selector: 'app-crud',
   standalone: true,
-  imports: [CommonModule, FormsModule, RudriHeaderComponent],
+  imports: [CommonModule, 
+    FormsModule,
+    RouterLink,
+     RudriHeaderComponent,
+    CantidadStepperComponent],
   templateUrl: './crud.component.html',
   styleUrl: './crud.component.css'
 })

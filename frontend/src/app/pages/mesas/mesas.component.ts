@@ -141,7 +141,7 @@ liberarMesa(): void {
 
     if (!nombre) {
       this.mensajeError.set(
-        'Ingrese el nombre de la familia.'
+        'Ingrese el nombre de la familia o Encargado de la Mesa.'
       );
       return;
     }

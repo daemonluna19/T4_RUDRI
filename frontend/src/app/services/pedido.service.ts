@@ -1,14 +1,14 @@
 import { Injectable, inject, signal, computed } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, of, throwError } from 'rxjs';
-import { catchError, tap } from 'rxjs/operators';
+import { Observable, throwError } from 'rxjs';
+import { map, tap } from 'rxjs/operators';
 import { API_CONFIG } from './api.config';
 import { DetallePedido, EstadoPedido, Pedido } from '../models/pedido.model';
 import { Mesa } from '../models/mesa.model';
 import { Producto } from '../models/producto.model';
 import { AuthService } from './auth.service';
 
-const STORAGE_PEDIDOS = 'rudri_pedidos_data';
+
 const STORAGE_MESA_ACTIVA = 'rudri_mesa_seleccionada';
 const STORAGE_CARRITO = 'rudri_carrito_actual';
 
@@ -18,21 +18,92 @@ const TRANSICIONES_PERMITIDAS: Record<EstadoPedido, EstadoPedido | null> = {
   EN_PREPARACION: 'DESPACHADO',
   DESPACHADO: null
 };
+interface DetallePedidoBackend {
+  idProducto: number;
+  nombreProducto: string;
+  cantidad: number;
+  precioUnitario: number;
+  subtotal: number;
+  observacion?: string;
+}
 
+interface PedidoBackend {
+  idPedido: number;
+  codigo: string;
+  idMesa: number;
+  numeroMesa: number;
+  idUsuario: number;
+  nombreMozo: string;
+  fechaHoraRegistro: string;
+  estado?: EstadoPedido;
+
+  estadoPedido?: {
+    idEstado: number;
+    nombre: EstadoPedido;
+    descripcion: string;
+  };
+
+  observacionGeneral: string;
+  totalArticulos: number;
+  totalMonto: number;
+  detalles: DetallePedidoBackend[];
+}
 @Injectable({
   providedIn: 'root'
 })
 export class PedidoService {
   private readonly http = inject(HttpClient);
   private readonly authService = inject(AuthService);
-  private canalTiempoReal: BroadcastChannel | null = null;
+
 
   readonly mesaSeleccionada = signal<Mesa | null>(this.cargarMesaActiva());
   readonly itemsEnCarrito = signal<DetallePedido[]>(this.cargarCarritoLocal());
   readonly observacionGeneral = signal<string>('');
+private mapearPedido(pedido: PedidoBackend): Pedido {
 
-  readonly pedidos = signal<Pedido[]>(this.cargarPedidosLocales());
+  const estado = pedido.estadoPedido?.nombre
+    ?? pedido.estado;
 
+  if (!estado) {
+    throw new Error(
+      `El pedido ${pedido.idPedido} no tiene un estado válido.`
+    );
+  }
+
+  return {
+    idPedido: pedido.idPedido,
+    codigo: pedido.codigo,
+    idMesa: pedido.idMesa,
+    numeroMesa: pedido.numeroMesa,
+    idUsuario: pedido.idUsuario,
+    nombreMozo: pedido.nombreMozo,
+    fechaHoraRegistro: pedido.fechaHoraRegistro,
+
+    estado: estado,
+
+    observacionGeneral: pedido.observacionGeneral ?? '',
+    totalArticulos: pedido.totalArticulos,
+    totalMonto: Number(pedido.totalMonto),
+
+    detalles: (pedido.detalles ?? []).map((detalle) => ({
+      producto: {
+        idProducto: detalle.idProducto,
+        idCategoria: 0,
+        nombre: detalle.nombreProducto,
+        precio: Number(detalle.precioUnitario),
+        disponible: true,
+        imagenUrl: '/images/productos/placeholder.jpg'
+      },
+
+      cantidad: detalle.cantidad,
+      precioUnitario: Number(detalle.precioUnitario),
+      subtotal: Number(detalle.subtotal)
+    })),
+
+    historial: []
+  };
+}
+readonly pedidos = signal<Pedido[]>([]);
   readonly totalArticulosCarrito = computed(() =>
     this.itemsEnCarrito().reduce((acc, item) => acc + item.cantidad, 0)
   );
@@ -48,7 +119,7 @@ export class PedidoService {
   );
 
   constructor() {
-    this.configurarSincronizacionTiempoReal();
+    
   }
 
   private redondearMoneda(valor: number): number {
@@ -59,20 +130,7 @@ export class PedidoService {
     return TRANSICIONES_PERMITIDAS[estadoActual] === nuevoEstado;
   }
 
-  private configurarSincronizacionTiempoReal(): void {
-    if (typeof window === 'undefined') return;
-    if ('BroadcastChannel' in window) {
-      this.canalTiempoReal = new BroadcastChannel('rudri_pedidos_sync');
-      this.canalTiempoReal.onmessage = () => {
-        this.pedidos.set(this.cargarPedidosLocales());
-      };
-    }
-    window.addEventListener('storage', (e) => {
-      if (e.key === STORAGE_PEDIDOS) {
-        this.pedidos.set(this.cargarPedidosLocales());
-      }
-    });
-  }
+
 
   seleccionarMesa(mesa: Mesa): void {
     this.mesaSeleccionada.set(mesa);
@@ -82,7 +140,23 @@ export class PedidoService {
       // Ignorar
     }
   }
+// LISTAR TODOS LOS PEDIDOS DESDE MYSQL
+listarPedidos(): Observable<Pedido[]> {
 
+  return this.http
+    .get<PedidoBackend[]>(API_CONFIG.endpoints.pedidos)
+    .pipe(
+
+      map((respuesta) =>
+        respuesta.map((pedido) => this.mapearPedido(pedido))
+      ),
+
+      tap((pedidos) => {
+        this.pedidos.set(pedidos);
+      })
+
+    );
+}
   obtenerCantidadProductoEnCarrito(idProducto: number): number {
     const item = this.itemsEnCarrito().find((d) => d.producto.idProducto === idProducto);
     return item ? item.cantidad : 0;
@@ -128,6 +202,7 @@ export class PedidoService {
     return { exito: true, mensaje: 'Carrito actualizado.' };
   }
 
+
   limpiarCarrito(): void {
     this.itemsEnCarrito.set([]);
     this.observacionGeneral.set('');
@@ -138,165 +213,160 @@ export class PedidoService {
     }
   }
 
-  enviarPedidoACocina(): Observable<Pedido> {
-    const mesa = this.mesaSeleccionada();
-    const detalles = this.itemsEnCarrito();
-    const usuario = this.authService.usuarioActual();
-    const obs = this.observacionGeneral().trim();
+ // REGISTRAR PEDIDO EN MYSQL
+enviarPedidoACocina(): Observable<Pedido> {
 
-    if (!mesa) {
-      return throwError(() => new Error('Debes seleccionar una mesa antes de enviar el pedido.'));
-    }
-    if (detalles.length === 0) {
-      return throwError(() => new Error('Agrega al menos un plato o bebida al pedido.'));
-    }
-    const itemNoDisponible = detalles.find((d) => !d.producto.disponible);
-    if (itemNoDisponible) {
-      return throwError(
-        () => new Error(`El plato "${itemNoDisponible.producto.nombre}" ya no se encuentra disponible.`)
-      );
-    }
-    if (obs.length > 200) {
-      return throwError(() => new Error('La observación no puede exceder los 200 caracteres.'));
-    }
+  const mesa = this.mesaSeleccionada();
+  const detalles = this.itemsEnCarrito();
+  const usuario = this.authService.usuarioActual();
+  const obs = this.observacionGeneral().trim();
 
-    const listaActual = this.pedidos();
-    const nuevoId = listaActual.length > 0 ? Math.max(...listaActual.map((p) => p.idPedido)) + 1 : 1;
-    const ahora = new Date().toISOString();
-
-    const nuevoPedido: Pedido = {
-      idPedido: nuevoId,
-      codigo: String(nuevoId).padStart(3, '0'),
-      idMesa: mesa.idMesa,
-      numeroMesa: mesa.numero,
-      idUsuario: usuario?.idUsuario || 1,
-      nombreMozo: usuario?.nombreCompleto || 'Juan Pérez',
-      fechaHoraRegistro: ahora,
-      estado: 'ENVIADO',
-      observacionGeneral: obs,
-      detalles,
-      totalArticulos: this.totalArticulosCarrito(),
-      totalMonto: this.totalMontoCarrito(),
-      historial: [
-        { estado: 'REGISTRADO', fechaHora: ahora, usuario: usuario?.nombreUsuario || 'mozo01' },
-        { estado: 'ENVIADO', fechaHora: ahora, usuario: usuario?.nombreUsuario || 'mozo01' }
-      ]
-    };
-
-    return this.http.post<Pedido>(API_CONFIG.endpoints.pedidos, nuevoPedido).pipe(
-      tap((creado) => {
-        const pedidoFinal: Pedido = creado && creado.detalles ? creado : { ...nuevoPedido, ...(creado || {}) };
-        this.guardarPedidosLocales([...listaActual, pedidoFinal]);
-        this.limpiarCarrito();
-      }),
-      catchError(() => {
-        this.guardarPedidosLocales([...listaActual, nuevoPedido]);
-        this.limpiarCarrito();
-        return of(nuevoPedido);
-      })
+  // VALIDAR MESA
+  if (!mesa) {
+    return throwError(() =>
+      new Error('Debes seleccionar una mesa.')
     );
   }
 
-  cambiarEstadoPedido(idPedido: number, nuevoEstado: EstadoPedido): Observable<Pedido> {
-    const lista = this.pedidos();
-    const idx = lista.findIndex((p) => p.idPedido === idPedido);
-    if (idx < 0) {
-      return throwError(() => new Error('Pedido no encontrado.'));
-    }
-
-    const actual = lista[idx];
-    if (!this.esTransicionValida(actual.estado, nuevoEstado)) {
-      return throwError(
-        () => new Error(`Transición no permitida: no se puede pasar de ${actual.estado} a ${nuevoEstado}.`)
-      );
-    }
-
-    const usuario = this.authService.usuarioActual();
-    const actualizado: Pedido = {
-      ...actual,
-      estado: nuevoEstado,
-      historial: [
-        ...actual.historial,
-        {
-          estado: nuevoEstado,
-          fechaHora: new Date().toISOString(),
-          usuario: usuario?.nombreUsuario || 'cocina01'
-        }
-      ]
-    };
-
-    return this.http.patch<Pedido>(`${API_CONFIG.endpoints.pedidos}/${idPedido}/estado`, { estado: nuevoEstado }).pipe(
-      tap(() => {
-        const copia = [...lista];
-        copia[idx] = actualizado;
-        this.guardarPedidosLocales(copia);
-      }),
-      catchError(() => {
-        const copia = [...lista];
-        copia[idx] = actualizado;
-        this.guardarPedidosLocales(copia);
-        return of(actualizado);
-      })
+  // VALIDAR USUARIO
+  if (!usuario) {
+    return throwError(() =>
+      new Error('Debes iniciar sesión.')
     );
   }
 
-  eliminarPedido(idPedido: number): void {
-    this.guardarPedidosLocales(this.pedidos().filter((p) => p.idPedido !== idPedido));
+  // VALIDAR PRODUCTOS
+  if (detalles.length === 0) {
+    return throwError(() =>
+      new Error('Agrega al menos un plato o bebida.')
+    );
   }
 
-  private guardarPedidosLocales(lista: Pedido[]): void {
-    this.pedidos.set(lista);
-    try {
-      localStorage.setItem(STORAGE_PEDIDOS, JSON.stringify(lista));
-      this.canalTiempoReal?.postMessage({ updated: Date.now() });
-    } catch {
-      // Ignorar
-    }
+  // VALIDAR DISPONIBILIDAD
+  const itemNoDisponible = detalles.find(
+    (d) => !d.producto.disponible
+  );
+
+  if (itemNoDisponible) {
+    return throwError(() =>
+      new Error(
+        `El plato "${itemNoDisponible.producto.nombre}" ` +
+        `no se encuentra disponible.`
+      )
+    );
   }
 
-  private cargarPedidosLocales(): Pedido[] {
-    try {
-      const raw = localStorage.getItem(STORAGE_PEDIDOS);
-      if (raw) return JSON.parse(raw);
-    } catch {
-      // Ignorar
-    }
-    const hace5Min = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-    return [
+  // VALIDAR OBSERVACIÓN
+  if (obs.length > 200) {
+    return throwError(() =>
+      new Error(
+        'La observación no puede exceder los 200 caracteres.'
+      )
+    );
+  }
+
+  // CONSTRUIR SOLICITUD PARA SPRING BOOT
+  const solicitud = {
+    idMesa: mesa.idMesa,
+    numeroMesa: mesa.numero,
+    idUsuario: usuario.idUsuario,
+    nombreMozo: usuario.nombreCompleto,
+    observacionGeneral: obs,
+
+    detalles: detalles.map((detalle) => ({
+      idProducto: detalle.producto.idProducto,
+      nombreProducto: detalle.producto.nombre,
+      cantidad: detalle.cantidad,
+      precioUnitario: detalle.precioUnitario,
+      subtotal: detalle.subtotal
+    }))
+  };
+
+  // ENVIAR AL BACKEND
+  return this.http
+    .post<PedidoBackend>(
+      API_CONFIG.endpoints.pedidos,
+      solicitud
+    )
+    .pipe(
+
+      map((respuesta) => this.mapearPedido(respuesta)),
+
+      tap((pedidoCreado) => {
+
+        this.pedidos.update((lista) => [
+          pedidoCreado,
+          ...lista.filter(
+            (p) => p.idPedido !== pedidoCreado.idPedido
+          )
+        ]);
+
+        // LIMPIAR SOLO DESPUÉS DE UN REGISTRO EXITOSO
+        this.limpiarCarrito();
+
+      })
+
+    );
+}
+
+ // ACTUALIZAR ESTADO EN MYSQL
+cambiarEstadoPedido(
+  idPedido: number,
+  nuevoEstado: EstadoPedido
+): Observable<Pedido> {
+
+  const actual = this.pedidos().find(
+    (p) => p.idPedido === idPedido
+  );
+
+  if (!actual) {
+    return throwError(() =>
+      new Error('Pedido no encontrado.')
+    );
+  }
+
+  if (!this.esTransicionValida(
+    actual.estado,
+    nuevoEstado
+  )) {
+    return throwError(() =>
+      new Error(
+        `No se puede pasar de ${actual.estado} ` +
+        `a ${nuevoEstado}.`
+      )
+    );
+  }
+
+  return this.http
+    .patch<PedidoBackend>(
+      `${API_CONFIG.endpoints.pedidos}/${idPedido}/estado`,
       {
-        idPedido: 1,
-        codigo: '001',
-        idMesa: 1,
-        numeroMesa: 1,
-        idUsuario: 1,
-        nombreMozo: 'Juan Pérez',
-        fechaHoraRegistro: hace5Min,
-        estado: 'ENVIADO',
-        observacionGeneral: 'Servir con ají limo aparte.',
-        detalles: [
-          {
-            producto: {
-              idProducto: 1,
-              idCategoria: 1,
-              nombre: 'CEVICHE CLÁSICO DRAGÓN MARINO',
-              precio: 28.0,
-              disponible: true,
-              imagenUrl: 'https://images.unsplash.com/photo-1535399831218-d5bd36d1a6b3?auto=format&fit=crop&w=300&q=80'
-            },
-            cantidad: 2,
-            precioUnitario: 28.0,
-            subtotal: 56.0
-          }
-        ],
-        totalArticulos: 2,
-        totalMonto: 56.0,
-        historial: [
-          { estado: 'REGISTRADO', fechaHora: hace5Min, usuario: 'mozo01' },
-          { estado: 'ENVIADO', fechaHora: hace5Min, usuario: 'mozo01' }
-        ]
+        estado: nuevoEstado
       }
-    ];
-  }
+    )
+    .pipe(
+
+      map((respuesta) => this.mapearPedido(respuesta)),
+
+      tap((actualizado) => {
+
+        this.pedidos.update((lista) =>
+          lista.map((pedido) =>
+            pedido.idPedido === idPedido
+              ? actualizado
+              : pedido
+          )
+        );
+
+      })
+
+    );
+}
+
+  
+
+ 
+
 
   private cargarMesaActiva(): Mesa | null {
     try {

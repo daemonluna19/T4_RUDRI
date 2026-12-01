@@ -77,6 +77,7 @@
         type="button"
         id="btn-enviar-pedido"
         class="btn-enviar-pedido"
+        [disabled]="enviandoPedido()"
         (click)="enviarPedido()"
       >
         <span></span>
@@ -86,20 +87,72 @@
     }
 
     <section class="historial-reciente">
-      <h2>Estado de Pedidos Enviados a Cocina</h2>
-      <div class="pedidos-mini-list">
-        @for (ped of pedidoService.pedidos(); track ped.idPedido) {
-          <div class="pedido-mini-card">
-            <div>
-              <strong>Pedido #{{ ped.codigo }} • MESA 0{{ ped.numeroMesa }}</strong>
-              <small>{{ ped.totalArticulos }} art. • S/ {{ ped.totalMonto.toFixed(2) }}</small>
-            </div>
-            <span class="estado-chip" [attr.data-estado]="ped.estado">
-              {{ ped.estado }}
-            </span>
+
+  <h2>Estado de Pedidos Enviados a Cocina</h2>
+
+  <button
+    type="button"
+    class="btn-actualizar"
+    (click)="cargarPedidos()"
+    [disabled]="cargandoPedidos()"
+  >
+    Actualizar pedidos
+  </button>
+
+  @if (cargandoPedidos()) {
+
+    <p>Cargando pedidos...</p>
+
+  } @else if (errorHistorial()) {
+
+    <p class="banner-err">
+      {{ errorHistorial() }}
+    </p>
+
+  } @else {
+
+    <div class="pedidos-mini-list">
+
+      @for (
+        ped of pedidoService.pedidos();
+        track ped.idPedido
+      ) {
+
+        <div class="pedido-mini-card">
+
+          <div>
+
+            <strong>
+              Pedido #{{ ped.codigo }}
+              • MESA {{ ped.numeroMesa | number:'2.0-0' }}
+            </strong>
+
+            <small>
+              {{ ped.totalArticulos }} art.
+              • S/ {{ ped.totalMonto | number:'1.2-2' }}
+            </small>
+
           </div>
-        }
-      </div>
-    </section>
+
+          <span
+            class="estado-chip"
+            [attr.data-estado]="ped.estado"
+          >
+            {{ ped.estado }}
+          </span>
+
+        </div>
+
+      } @empty {
+
+        <p>No hay pedidos registrados.</p>
+
+      }
+
+    </div>
+
+  }
+
+</section>
   </main>
 </div>

@@ -33,8 +33,9 @@ public class pedidoModel {
     @Column(name = "fecha_hora_registro", nullable = false)
     private LocalDateTime fechaHoraRegistro;
 
-    @Column(name = "estado", length = 30, nullable = false)
-    private String estado = "ENVIADO";
+@ManyToOne(fetch = FetchType.EAGER, optional = false)
+@JoinColumn(name = "id_estado", nullable = false)
+private estadoPedidoModel estadoPedido;
 
     @Column(name = "observacion_general", length = 200)
     private String observacionGeneral;
@@ -45,25 +46,35 @@ public class pedidoModel {
     @Column(name = "total_monto", precision = 10, scale = 2, nullable = false)
     private BigDecimal totalMonto = BigDecimal.ZERO;
 
-    @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
-    @JoinColumn(name = "id_pedido")
-    private List<detallePedidoModel> detalles = new ArrayList<>();
+    public estadoPedidoModel getEstadoPedido() {
+    return estadoPedido;
+}
 
+public void setEstadoPedido(estadoPedidoModel estadoPedido) {
+    this.estadoPedido = estadoPedido;
+}
+
+   @OneToMany(
+    mappedBy = "pedido",
+    cascade = CascadeType.ALL,
+    orphanRemoval = true,
+    fetch = FetchType.EAGER
+)
+private List<detallePedidoModel> detalles = new ArrayList<>();
     public pedidoModel() {
     }
 
-    @PrePersist
-    protected void alCrear() {
-        if (fechaHoraRegistro == null) {
-            fechaHoraRegistro = LocalDateTime.now();
-        }
-        if (estado == null || estado.isBlank()) {
-            estado = "ENVIADO";
-        }
-        if (codigo == null || codigo.isBlank()) {
-            codigo = "001";
-        }
+  @PrePersist
+protected void alCrear() {
+
+    if (fechaHoraRegistro == null) {
+        fechaHoraRegistro = LocalDateTime.now();
     }
+
+    if (codigo == null || codigo.isBlank()) {
+        codigo = "001";
+    }
+}
 
     public Integer getIdPedido() {
         return idPedido;
@@ -121,13 +132,7 @@ public class pedidoModel {
         this.fechaHoraRegistro = fechaHoraRegistro;
     }
 
-    public String getEstado() {
-        return estado;
-    }
-
-    public void setEstado(String estado) {
-        this.estado = estado;
-    }
+   
 
     public String getObservacionGeneral() {
         return observacionGeneral;
@@ -160,4 +165,6 @@ public class pedidoModel {
     public void setDetalles(List<detallePedidoModel> detalles) {
         this.detalles = detalles != null ? detalles : new ArrayList<>();
     }
+
+  
 }

@@ -8,5 +8,11 @@ import java.util.List;
 
 @Repository
 public interface pedidoRepository extends JpaRepository<pedidoModel, Integer> {
-    List<pedidoModel> findByEstadoIn(List<String> estados);
+    List<pedidoModel> findByEstadoPedido_Nombre(String nombre);
+
+    List<pedidoModel> findByEstadoPedido_IdEstado(Integer idEstado);
+
+    List<pedidoModel> findByIdMesa(Integer idMesa);
+
+    List<pedidoModel> findByIdUsuario(Integer idUsuario);
 }
